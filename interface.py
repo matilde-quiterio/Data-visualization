@@ -3,6 +3,9 @@ import pandas as pd
 import numpy as np
 import plotly.express as px
 import plotly.graph_objects as go
+from sklearn.cluster import KMeans
+from sklearn.preprocessing import StandardScaler
+
 ################################################################################
 #------------------------Configuração inicial da página do Streamlit------------
 st.set_page_config(
@@ -561,3 +564,239 @@ with aba_regra:
         with direita:
             st.plotly_chart(fig_regra, width="stretch")
         st.caption("Passa o rato por cima de uma barra ou de um ponto para ver a esperança de vida real, a esperada e a diferença.")
+
+# ---------------------------------------------------------------------
+# PERGUNTA 3 — MORTALIDADE E PADRÕES GEOGRÁFICOS
+# ---------------------------------------------------------------------
+
+st.markdown("---")
+st.markdown("### Mortalidade e Padrões Geográficos")
+
+aba_mortalidade, aba_regioes, aba_clusters = st.tabs([
+    "Mortalidade Geral",
+    "Mortalidade Infantil e Materna",
+    "Perfis de Saúde (Clustering)"
+])
+
+# SUBPERGUNTA 1: ESPERANÇA DE VIDA E MORTALIDADE GERAL
+
+with aba_mortalidade:
+    st.subheader("Esperança de Vida vs. Mortalidade Geral")
+
+    st.write(
+        "Países com maior esperança de vida apresentam sempre "
+        "menor taxa bruta de mortalidade?"
+    )
+
+    # Selecionar os dados de 2023
+    dados_mortalidade = dados[
+        dados['year'] == 2023
+    ].dropna(subset=['life_expectancy', 'death_rate']).copy()
+
+    # Regiões disponíveis
+    regioes = sorted(dados_mortalidade['region'].dropna().unique())
+
+    with st.popover("Filtrar regiões"):
+        st.write("Selecione as regiões:")
+
+        regioes_escolhidas = []
+
+        for regiao in regioes:
+            if st.checkbox(
+                regiao,
+                value=True,
+                key=f"q3_{regiao}"
+            ):
+                regioes_escolhidas.append(regiao)
+
+    # Aplicar os filtros
+    dados_mortalidade = dados_mortalidade[
+        dados_mortalidade['region'].isin(regioes_escolhidas)
+    ]
+
+    # Scatterplot interativo
+    fig_mortalidade = px.scatter(
+        dados_mortalidade,
+        x='life_expectancy',
+        y='death_rate',
+        color='regiao',
+        hover_name='country_name',
+        hover_data={
+            'life_expectancy': ':.2f',
+            'death_rate': ':.2f',
+            'regiao': False
+        },
+        labels={
+            'life_expectancy': 'Esperança média de vida (anos)',
+            'death_rate': 'Taxa bruta de mortalidade (por 1 000 habitantes)',
+            'regiao': 'Região'
+        },
+        title='Esperança de Vida vs. Mortalidade Geral — 2023'
+    )
+
+    fig_mortalidade.update_layout(
+        legend_title_text='Região',
+        height=550
+    )
+
+    st.plotly_chart(fig_mortalidade, use_container_width=True)
+
+    st.caption(
+        "Cada ponto representa um país. Passe o rato sobre um ponto "
+        "para consultar os respetivos indicadores."
+    )
+# SUBPERGUNTA 2: MORTALIDADE INFANTIL E MATERNA
+
+with aba_regioes:
+    st.subheader("Distribuição Geográfica da Mortalidade")
+
+    st.write(
+        "Quais são as regiões com maior e menor mortalidade "
+        "infantil e materna?"
+    )
+
+    # Indicador a representar
+    indicadores_mortalidade = {
+        "Mortalidade infantil (menores de 5 anos)": "under5_mortality",
+        "Mortalidade materna": "maternal_mortality"
+    }
+
+    indicador_escolhido = st.radio(
+        "Indicador:",
+        options=list(indicadores_mortalidade.keys()),
+        horizontal=True,
+        key="q3_indicador_mortalidade"
+    )
+
+    coluna_indicador = indicadores_mortalidade[indicador_escolhido]
+
+    # Dados de 2023
+    dados_mapa = dados[
+        dados["year"] == 2023
+    ].dropna(subset=[coluna_indicador, "country_code"]).copy()
+
+    # Unidades
+    unidades = {
+        "under5_mortality": "Óbitos por 1 000 nados-vivos",
+        "maternal_mortality": "Óbitos por 100 000 nados-vivos"
+    }
+
+    # Nomes mais curtos para o boxplot
+    nomes_curtos = {
+        "Médio Oriente, Norte de África, Afeganistão e Paquistão":
+            "Médio Oriente e Norte de África",
+        "América Latina e Caraíbas": "América Latina",
+        "Ásia Oriental e Pacífico": "Ásia Oriental e Pacífico",
+        "Europa e Ásia Central": "Europa e Ásia Central",
+        "América do Norte": "América do Norte",
+        "Sul da Ásia": "Sul da Ásia",
+        "África Subsaariana": "África Subsaariana"
+    }
+
+    dados_mapa["regiao_curta"] = (
+        dados_mapa["regiao"].replace(nomes_curtos)
+    )
+
+    # Colocar os dois gráficos lado a lado
+    col_mapa, col_boxplot = st.columns([1, 1], gap="medium")
+
+    # MAPA MUNDIAL
+
+    fig_mapa = px.choropleth(
+        dados_mapa,
+        locations="country_code",
+        locationmode="ISO-3",
+        color=coluna_indicador,
+        hover_name="country_name",
+        hover_data={
+            coluna_indicador: ":.1f",
+            "regiao": True,
+            "country_code": False
+        },
+        color_continuous_scale="YlOrRd",
+        labels={
+            coluna_indicador: unidades[coluna_indicador],
+            "regiao": "Região"
+        },
+        title=f"Distribuição Mundial — {indicador_escolhido}"
+    )
+
+    fig_mapa.update_layout(
+        geo=dict(
+            showframe=False,
+            showcoastlines=True,
+            showcountries=True,
+            showland=True,
+            landcolor="#d1d5db",
+            projection_type="natural earth",
+            fitbounds="locations"
+        ),
+        coloraxis_colorbar=dict(
+            orientation="h",
+            x=0.5,
+            xanchor="center",
+            y=-0.12,
+            len=0.75,
+            thickness=12,
+            title_text=unidades[coluna_indicador]
+        ),
+        height=470,
+        margin=dict(l=0, r=0, t=55, b=55)
+    )
+
+    with col_mapa:
+        st.plotly_chart(fig_mapa, width="stretch")
+
+        st.caption(
+            "As cores mais escuras representam maior mortalidade. "
+            "O cinzento indica ausência de dados ou de representação geográfica."
+        )
+
+    # -------------------------------------------------
+    # BOXPLOT POR REGIÃO
+    # -------------------------------------------------
+
+    ordem_regioes = (
+        dados_mapa.groupby("regiao_curta")[coluna_indicador]
+        .median()
+        .sort_values(ascending=False)
+        .index.tolist()
+    )
+
+    fig_boxplot = px.box(
+        dados_mapa,
+        x=coluna_indicador,
+        y="regiao_curta",
+        color_discrete_sequence=["#5b8fd1"],
+        category_orders={"regiao_curta": ordem_regioes},
+        hover_name="country_name",
+        points="outliers",
+        labels={
+            coluna_indicador: unidades[coluna_indicador],
+            "regiao_curta": "Região"
+        },
+        title=f"Comparação Regional — {indicador_escolhido}"
+    )
+
+    fig_boxplot.update_layout(
+        showlegend=False,
+        height=470,
+        yaxis_title="",
+        xaxis_title=unidades[coluna_indicador],
+        margin=dict(l=10, r=10, t=55, b=55)
+    )
+
+    # Mostrar maior mortalidade em cima
+    fig_boxplot.update_yaxes(
+        categoryorder="array",
+        categoryarray=ordem_regioes[::-1],
+        automargin=True
+    )
+
+    with col_boxplot:
+        st.plotly_chart(fig_boxplot, width="stretch")
+
+        st.caption(
+            "A linha central representa a mediana, a caixa os 50% "
+            "centrais dos valores e os pontos isolados possíveis extremos."
+        )

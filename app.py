@@ -579,25 +579,7 @@ with aba_recursos:
         st.plotly_chart(fig_recursos, width="stretch")
         st.caption("Passa o rato por cima de um ponto para ver o país e os valores. Clicar numa região na legenda esconde-a nos quatro gráficos.")
 
-          # Correlação de Spearman de cada recurso com a esperança de vida
-        colunas_corr = ["life_expectancy"] + list(recursos)
-        correlacao = dados_recursos[colunas_corr].corr(method="spearman")["life_expectancy"]
-        corr_recursos = correlacao.drop("life_expectancy").rename(recursos).reset_index()
-        corr_recursos.columns = ["recurso", "correlacao"]
-        corr_recursos = corr_recursos.dropna().sort_values("correlacao", ascending=False)
-
-        fig_corr = px.bar(
-            corr_recursos,
-            x="recurso",
-            y="correlacao",
-            category_orders={"recurso": corr_recursos["recurso"].tolist()},
-            labels={"recurso": "Recurso de saúde", "correlacao": "Correlação com a esperança de vida"},
-            title=f"Que recurso está mais associado à esperança de vida? ({ano_selecionado})",
-        )
-        fig_corr.update_yaxes(range=[0, 1])
-        st.plotly_chart(fig_corr, width="stretch")
-        st.caption(" Quando a correlação está perto de 1, a esperança de vida sobe quando o recurso aumenta. Perto de 0, não há relação.")
-
+         
 # SUBPERGUNTA 3: PAÍSES QUE FOGEM À REGRA
 with aba_regra:
     st.subheader("Que países vivem mais ou menos do que seria de esperar?")
@@ -645,50 +627,9 @@ with aba_regra:
             hovertemplate="%{x}<br>Esperança de vida: %{customdata[0]:.1f} anos<br>Esperado (média do escalão %{customdata[2]} USD): %{customdata[1]:.1f} anos<br>Diferença: %{y:.1f} anos<extra></extra>"
         )
 
-        # Scatter com os outros a cinzento
-        dados_regra["destaque"] = "Outros países"
-        dados_regra.loc[acima.index, "destaque"] = "Acima do esperado"
-        dados_regra.loc[abaixo.index, "destaque"] = "Abaixo do esperado"
+        st.plotly_chart(fig_diferenca, width="stretch")
+        st.caption("Passa o rato por cima de uma barra para ver a esperança de vida real, a esperada e a diferença.")
 
-        fig_regra = px.scatter(
-            dados_regra,
-            x="gdp_per_capita",
-            y="life_expectancy",
-            color="destaque",
-            category_orders={"destaque": ["Acima do esperado", "Abaixo do esperado", "Outros países"]},
-            color_discrete_map={"Acima do esperado": "green", "Abaixo do esperado": "red", "Outros países": "lightgrey"},
-            hover_name="country_name",
-            hover_data={"gdp_per_capita": ":,.0f", "life_expectancy": ":.1f", "esperanca_esperada": ":.1f",
-                        "diferenca": ":.1f", "regiao": True, "destaque": False},
-            log_x=True,
-            labels={
-                "gdp_per_capita": "PIB per capita (USD, escala logarítmica)",
-                "life_expectancy": "Esperança de vida (anos)",
-                "esperanca_esperada": "Esperança de vida esperada (anos)",
-                "diferenca": "Diferença face ao esperado (anos)",
-                "regiao": "Região",
-                "destaque": "",
-            },
-            title=f"Onde ficam os países que fogem à regra ({ano_selecionado}, {len(dados_regra)} de {n_total_regra} países com dados)",
-        )
-        fig_regra.add_trace(go.Scatter(
-            x=resumo_regra["pib_mediano"],
-            y=resumo_regra["esperanca_media"],
-            text=resumo_regra["escalao_pib"],
-            mode="lines+markers",
-            name="Média por escalão de PIB (esperado)",
-            line={"color": "black", "width": 2},
-            marker={"symbol": "diamond", "color": "black", "size": 9},
-            hovertemplate="Escalão: %{text} USD<br>Esperança de vida esperada: %{y:.1f} anos<extra></extra>",
-        ))
-
-        # Os dois gráficos lado a lado
-        esquerda, direita = st.columns(2)
-        with esquerda:
-            st.plotly_chart(fig_diferenca, width="stretch")
-        with direita:
-            st.plotly_chart(fig_regra, width="stretch")
-        st.caption("Passa o rato por cima de uma barra ou de um ponto para ver a esperança de vida real, a esperada e a diferença.")
 
 # ---------------------------------------------------------------------
 # PERGUNTA 3 — MORTALIDADE E PADRÕES GEOGRÁFICOS

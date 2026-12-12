@@ -747,7 +747,7 @@ def marcar_pais_q3(fig, df, eixo_x, eixo_y):
     if not selecionado.empty:
         fig.add_trace(go.Scatter(
             x=selecionado[eixo_x], y=selecionado[eixo_y],
-            mode='markers', name='País selecionado',
+            mode='markers', name=pais_escolhido,
             marker=dict(symbol='circle-open', color='#facc15', size=17,
                         line=dict(width=3)),
             hovertext=selecionado['country_name'], hoverinfo='text',

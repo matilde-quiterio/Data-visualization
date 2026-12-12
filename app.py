@@ -693,431 +693,201 @@ with aba_regra:
 # ---------------------------------------------------------------------
 # PERGUNTA 3 — MORTALIDADE E PADRÕES GEOGRÁFICOS
 # ---------------------------------------------------------------------
-# O modelo de referência é treinado apenas com dados completos de 2023.
-# Os filtros alteram a visualização, nunca o ajuste do StandardScaler/K-Means.
+# Quatro visualizações: scatterplot da mortalidade geral, mapa e boxplot
+# da mortalidade infantil/materna e mapa dos perfis de saúde.
+# O modelo de clusters é sempre treinado em 2023, sem depender dos filtros.
 
 st.markdown('---')
 st.markdown('### Mortalidade e Padrões Geográficos')
 
-TRADUCAO_REGIOES_Q3 = {
-    'East Asia & Pacific': 'Ásia Oriental e Pacífico',
-    'Europe & Central Asia': 'Europa e Ásia Central',
-    'Latin America & Caribbean': 'América Latina e Caraíbas',
-    'Middle East, North Africa, Afghanistan & Pakistan': 'Médio Oriente, Norte de África, Afeganistão e Paquistão',
-    'North America': 'América do Norte',
-    'South Asia': 'Sul da Ásia',
-    'Sub-Saharan Africa': 'África Subsaariana',
-}
+INDICADORES_Q3 = ['life_expectancy', 'under5_mortality', 'maternal_mortality']
 PERFIS_Q3 = ['Mortalidade reduzida', 'Intermédio', 'Mortalidade elevada']
 CORES_Q3 = {
     'Mortalidade reduzida': '#5b8fd1',
     'Intermédio': '#66c2a5',
     'Mortalidade elevada': '#a6d854',
 }
-INDICADORES_Q3 = ['life_expectancy', 'under5_mortality', 'maternal_mortality']
 UNIDADES_Q3 = {
     'under5_mortality': 'Óbitos por 1 000 nados-vivos',
     'maternal_mortality': 'Óbitos por 100 000 nados-vivos',
 }
 
-# Limpeza específica da Q3: não altera o DataFrame nem as outras perguntas.
 dados_q3 = dados.copy()
-dados_q3['region'] = dados_q3['region'].astype('string').str.strip()
 dados_q3['country_code'] = dados_q3['country_code'].astype('string').str.strip()
-dados_q3['regiao_q3'] = (
-    dados_q3['region'].map(TRADUCAO_REGIOES_Q3).fillna(dados_q3['region'])
-)
+# A tradução das regiões já foi feita nos filtros globais.
+
 
 @st.cache_resource(show_spinner=False)
-def treinar_referencia_q3(dados_referencia):
-    """Treina em 2023 e devolve scaler, K-Means e mapeamento estável dos perfis."""
-    base = dados_referencia.dropna(subset=INDICADORES_Q3).copy()
-    scaler_ref = StandardScaler()
-    valores_ref = scaler_ref.fit_transform(base[INDICADORES_Q3])
-    kmeans_ref = KMeans(n_clusters=3, random_state=42, n_init=10)
-    base['_cluster_ref'] = kmeans_ref.fit_predict(valores_ref)
-    ordem = (
-        base.groupby('_cluster_ref')['under5_mortality']
-        .median().sort_values().index.tolist()
-    )
-    mapeamento = dict(zip(ordem, PERFIS_Q3))
-    base['perfil_saude'] = base['_cluster_ref'].map(mapeamento)
-    return scaler_ref, kmeans_ref, mapeamento, base
-
-referencia_q3 = dados_q3.loc[dados_q3['year'] == 2023].copy()
-scaler_q3, modelo_q3, mapa_perfis_q3, base_ref_q3 = treinar_referencia_q3(referencia_q3)
-
-# Um ano para toda a Pergunta 3.
-
-ano_q3 = ano_selecionado
-
-base_ano_q3 = dados_q3.loc[dados_q3['year'] == ano_q3].copy()
-base_visivel_q3 = base_ano_q3[base_ano_q3['regiao_q3'].isin(regioes_ativas)].copy()
-
-st.caption(
-    f'Dados de {ano_q3} · Referência dos clusters: 2023 · '
-    'O ano selecionado na barra lateral é respeitado. '
-    'Um país selecionado na barra lateral é destacado, sem ocultar os restantes.'
-)
-if not regioes_ativas:
-    st.info('Nenhuma região selecionada. filtro da barra lateral para escolher pelo menos uma.')
-if base_visivel_q3.empty:
-    st.info('Não existem países para a combinação atual de filtros.')
+def treinar_clusters_q3(referencia):
+    """Treina em 2023 e devolve o mesmo modelo para todos os anos."""
+    referencia = referencia.dropna(subset=INDICADORES_Q3).copy()
+    scaler = StandardScaler()
+    X = scaler.fit_transform(referencia[INDICADORES_Q3])
+    modelo = KMeans(n_clusters=3, random_state=42, n_init=10)
+    referencia['cluster'] = modelo.fit_predict(X)
+    ordem = (referencia.groupby('cluster')['under5_mortality']
+             .median().sort_values().index.tolist())
+    nomes = dict(zip(ordem, PERFIS_Q3))
+    return scaler, modelo, nomes, len(referencia)
 
 
-def destacar_pais_q3(figura, dataframe, x, y):
-    """Sobrepõe um símbolo ao país globalmente selecionado, sem remover comparações."""
+ref_2023_q3 = dados_q3[dados_q3['year'] == 2023]
+scaler_q3, modelo_q3, nomes_q3, n_ref_q3 = treinar_clusters_q3(ref_2023_q3)
+ano_q3 = ano_selecionado  # Filtro global da barra lateral
+base_q3 = dados_q3[
+    (dados_q3['year'] == ano_q3) & dados_q3['regiao'].isin(regioes_ativas)
+].copy()
+
+
+def marcar_pais_q3(fig, df, eixo_x, eixo_y):
+    """Destaca o país da sidebar sem retirar os outros da comparação."""
     if pais_escolhido == 'Todos':
         return
-    escolhido = dataframe.loc[dataframe['country_name'] == pais_escolhido].dropna(subset=[x, y])
-    if escolhido.empty:
-        return
-    figura.add_trace(go.Scatter(
-        x=escolhido[x], y=escolhido[y], text=escolhido['country_name'],
-        mode='markers', name='País selecionado',
-        marker=dict(symbol='circle-open', color='#facc15', size=18, line=dict(width=3)),
-        hovertemplate='<b>%{text}</b><br>País selecionado<extra></extra>',
-    ))
-
-
-def contorno_pais_q3(figura, dataframe):
-    """Contorno amarelo no país selecionado, se estiver nos dados do mapa."""
-    if pais_escolhido == 'Todos':
-        return
-    escolhido = dataframe.loc[dataframe['country_name'] == pais_escolhido]
-    if escolhido.empty:
-        return
-    figura.add_trace(go.Choropleth(
-        locations=escolhido['country_code'], locationmode='ISO-3',
-        z=[1] * len(escolhido),
-        colorscale=[[0, 'rgba(0,0,0,0)'], [1, 'rgba(0,0,0,0)']],
-        showscale=False, marker_line_color='#facc15', marker_line_width=3,
-        hoverinfo='skip', showlegend=False,
-    ))
-
-
-def estilo_mapa_q3(figura, altura=450, legenda=False):
-    figura.update_layout(
-        geo=dict(
-            showframe=False, showcoastlines=True, showcountries=True,
-            showland=True, landcolor='#414752',
-            bgcolor='rgba(0,0,0,0)', projection_type='natural earth',
-        ),
-        paper_bgcolor='rgba(0,0,0,0)',
-        height=altura, margin=dict(l=0, r=0, t=35, b=55),
-    )
-    if legenda:
-        figura.update_layout(legend=dict(
-            title='Perfil de saúde', orientation='h',
-            x=0.5, xanchor='center', y=-0.08,
+    selecionado = df[df['country_name'] == pais_escolhido].dropna(subset=[eixo_x, eixo_y])
+    if not selecionado.empty:
+        fig.add_trace(go.Scatter(
+            x=selecionado[eixo_x], y=selecionado[eixo_y],
+            mode='markers', name='País selecionado',
+            marker=dict(symbol='circle-open', color='#facc15', size=17,
+                        line=dict(width=3)),
+            hovertext=selecionado['country_name'], hoverinfo='text',
         ))
 
 
-aba_mortalidade, aba_regioes, aba_clusters = st.tabs([
-    'Mortalidade Geral',
-    'Mortalidade Infantil e Materna',
-    'Perfis de Saúde (Clustering)',
+def configurar_mapa_q3(fig, legenda=False):
+    fig.update_layout(
+        geo=dict(showframe=False, showcountries=True, showcoastlines=True,
+                 showland=True, landcolor='#414752',
+                 bgcolor='rgba(0,0,0,0)', projection_type='natural earth'),
+        paper_bgcolor='rgba(0,0,0,0)',
+        height=450, margin=dict(l=0, r=0, t=25, b=55),
+    )
+    if legenda:
+        fig.update_layout(legend=dict(title='Perfil de saúde',
+                                      orientation='h', x=0.5,
+                                      xanchor='center', y=-0.08))
+
+
+st.caption(f'Ano selecionado: {ano_q3} · Regiões: {len(regioes_ativas)} selecionadas')
+aba_geral, aba_infantil, aba_perfis = st.tabs([
+    'Mortalidade Geral', 'Mortalidade Infantil e Materna', 'Perfis de Saúde',
 ])
 
-# ----------------------- SUBPERGUNTA 1 -----------------------
-with aba_mortalidade:
+# 1. Esperança de vida × mortalidade geral
+with aba_geral:
     st.subheader('Esperança de vida e mortalidade geral')
-    st.write('Países com maior esperança de vida têm sempre menor taxa bruta de mortalidade?')
-    df_mortalidade_q3 = base_visivel_q3.dropna(subset=['life_expectancy', 'death_rate']).copy()
-
-    if df_mortalidade_q3.empty:
-        st.info('Não existem observações para apresentar com os filtros atuais.')
+    st.write('Uma esperança de vida elevada implica sempre menor taxa bruta de mortalidade?')
+    df_geral = base_q3.dropna(subset=['life_expectancy', 'death_rate'])
+    if df_geral.empty:
+        st.info('Não há dados para os filtros atuais.')
     else:
-        fig_mortalidade_q3 = px.scatter(
-            df_mortalidade_q3, x='life_expectancy', y='death_rate',
-            color='regiao_q3', hover_name='country_name',
-            hover_data={
-                'life_expectancy': ':.2f', 'death_rate': ':.2f',
-                'regiao_q3': False, 'income_level': True,
-            },
-            labels={
-                'life_expectancy': 'Esperança de vida (anos)',
-                'death_rate': 'Taxa bruta de mortalidade (óbitos por 1 000 habitantes)',
-                'regiao_q3': 'Região', 'income_level': 'Rendimento',
-            }, opacity=0.8,
+        fig_geral = px.scatter(
+            df_geral, x='life_expectancy', y='death_rate',
+            color='regiao', hover_name='country_name',
+            labels={'life_expectancy': 'Esperança de vida (anos)',
+                    'death_rate': 'Óbitos por 1 000 habitantes',
+                    'regiao': 'Região'},
+            title=f'Esperança de vida e mortalidade geral — {ano_q3}',
         )
-        destacar_pais_q3(fig_mortalidade_q3, df_mortalidade_q3, 'life_expectancy', 'death_rate')
-        fig_mortalidade_q3.update_layout(
-            height=490, legend_title_text='Região',
-            title=f'Esperança de vida e taxa bruta de mortalidade — {ano_q3}',
-        )
-        st.plotly_chart(fig_mortalidade_q3, width='stretch')
-        st.caption(
-            f'{len(df_mortalidade_q3)} países/territórios com dados. '
-            'A taxa bruta de mortalidade não é ajustada à idade: '
-            'um valor elevado não implica necessariamente baixa esperança de vida.'
-        )
-        st.info(
-            '**Leitura:** países com esperança de vida elevada também podem apresentar '
-            'taxas brutas de mortalidade elevadas. O envelhecimento é uma hipótese '
-            'explicativa, não testada com dados de estrutura etária nesta análise.'
-        )
+        marcar_pais_q3(fig_geral, df_geral, 'life_expectancy', 'death_rate')
+        fig_geral.update_layout(height=480)
+        st.plotly_chart(fig_geral, width='stretch')
+        st.caption(f'{len(df_geral)} países/territórios. A taxa bruta não é ajustada à idade;'
+                   ' a estrutura etária pode influenciar a comparação.')
 
-# ----------------------- SUBPERGUNTA 2 -----------------------
-with aba_regioes:
+# 2. Mortalidade infantil e materna por país e região
+with aba_infantil:
     st.subheader('Distribuição geográfica da mortalidade')
-    st.write('Em que regiões se concentram os valores mais altos e mais baixos de mortalidade infantil e materna?')
-    escolhas_indicador = {
-        'Mortalidade de menores de 5 anos': 'under5_mortality',
+    st.write('Onde se concentram os valores de mortalidade infantil e materna?')
+    indicadores_mortalidade = {
+        'Menores de 5 anos': 'under5_mortality',
         'Mortalidade materna': 'maternal_mortality',
     }
-    indicador_texto_q3 = st.radio(
-        'Indicador', list(escolhas_indicador), horizontal=True,
-        key='q3_indicador_mortalidade',
-    )
-    indicador_q3 = escolhas_indicador[indicador_texto_q3]
-    df_mapa_q3 = base_visivel_q3.dropna(subset=[indicador_q3, 'country_code']).copy()
-    n_ano_q3 = int(base_ano_q3[indicador_q3].notna().sum())
-
-    st.caption(
-        f'{len(df_mapa_q3)} países/territórios visíveis; {n_ano_q3} com dados '
-        f'deste indicador em {ano_q3}, antes dos filtros de região e rendimento.'
-    )
-
-    if df_mapa_q3.empty:
-        st.info('Não existem dados deste indicador com os filtros atuais.')
+    opcao = st.radio('Indicador', list(indicadores_mortalidade),
+                     horizontal=True, key='q3_indicador')
+    indicador = indicadores_mortalidade[opcao]
+    df_regioes = base_q3.dropna(subset=[indicador, 'country_code']).copy()
+    if df_regioes.empty:
+        st.info('Não há dados para este indicador e os filtros selecionados.')
     else:
-        # Em vista compacta, o eixo e os hovers mantêm a identificação completa.
-        abreviacoes_q3 = {
-            'Médio Oriente, Norte de África, Afeganistão e Paquistão': 'Médio Oriente / N. África*',
-            'América Latina e Caraíbas': 'América Latina / Caraíbas',
-            'Ásia Oriental e Pacífico': 'Ásia Oriental / Pacífico',
-            'Europa e Ásia Central': 'Europa / Ásia Central',
-        }
-        df_mapa_q3['regiao_curta_q3'] = df_mapa_q3['regiao_q3'].replace(abreviacoes_q3)
-        fig_mapa_mort_q3 = px.choropleth(
-            df_mapa_q3, locations='country_code', locationmode='ISO-3',
-            color=indicador_q3, hover_name='country_name',
-            hover_data={
-                indicador_q3: ':.1f', 'regiao_q3': True,
-                'country_code': False, 'income_level': True,
-            },
+        fig_mapa = px.choropleth(
+            df_regioes, locations='country_code', locationmode='ISO-3',
+            color=indicador, hover_name='country_name',
+            hover_data={'regiao': True, 'country_code': False},
             color_continuous_scale='YlOrRd',
-            labels={
-                indicador_q3: UNIDADES_Q3[indicador_q3],
-                'regiao_q3': 'Região', 'income_level': 'Rendimento',
-            },
+            labels={indicador: UNIDADES_Q3[indicador], 'regiao': 'Região'},
         )
-        contorno_pais_q3(fig_mapa_mort_q3, df_mapa_q3)
-        estilo_mapa_q3(fig_mapa_mort_q3, altura=455)
-        fig_mapa_mort_q3.update_layout(
-            coloraxis_colorbar=dict(
-                orientation='h', x=0.5, xanchor='center',
-                y=-0.14, len=0.82, thickness=12,
-                title_text=UNIDADES_Q3[indicador_q3],
-            ),
-        )
-
-        ordenar_box_q3 = (
-            df_mapa_q3.groupby('regiao_curta_q3')[indicador_q3]
-            .median().sort_values(ascending=False).index.tolist()
-        )
-        mostrar_todos_q3 = st.checkbox(
-            'Mostrar pontos de todos os países no boxplot', value=False,
-            key='q3_boxplot_todos',
-        )
-        fig_box_q3 = px.box(
-            df_mapa_q3, x=indicador_q3, y='regiao_curta_q3',
+        configurar_mapa_q3(fig_mapa)
+        fig_mapa.update_layout(coloraxis_colorbar=dict(
+            orientation='h', x=0.5, xanchor='center', y=-0.12,
+            len=0.8, thickness=12,
+            title_text=UNIDADES_Q3[indicador],
+        ))
+        ordem = (df_regioes.groupby('regiao')[indicador]
+                 .median().sort_values(ascending=False).index.tolist())
+        fig_box = px.box(
+            df_regioes, x=indicador, y='regiao', points='outliers',
+            hover_name='country_name',
+            category_orders={'regiao': ordem[::-1]},
             color_discrete_sequence=['#5b8fd1'],
-            category_orders={'regiao_curta_q3': ordenar_box_q3[::-1]},
-            hover_name='country_name', points='all' if mostrar_todos_q3 else 'outliers',
-            labels={
-                indicador_q3: UNIDADES_Q3[indicador_q3],
-                'regiao_curta_q3': 'Região',
-            },
+            labels={indicador: UNIDADES_Q3[indicador], 'regiao': 'Região'},
         )
-        if mostrar_todos_q3:
-            fig_box_q3.update_traces(jitter=0.4, pointpos=0)
-        fig_box_q3.update_layout(
-            height=455, showlegend=False, yaxis_title='',
-            margin=dict(l=5, r=5, t=35, b=55),
-        )
-        fig_box_q3.update_yaxes(automargin=True)
-        if pais_escolhido != 'Todos':
-            escolhido_box = df_mapa_q3[df_mapa_q3['country_name'] == pais_escolhido]
-            if not escolhido_box.empty:
-                fig_box_q3.add_trace(go.Scatter(
-                    x=escolhido_box[indicador_q3], y=escolhido_box['regiao_curta_q3'],
-                    mode='markers', name='País selecionado',
-                    marker=dict(symbol='diamond', color='#facc15', size=12, line=dict(width=1)),
-                    hovertext=escolhido_box['country_name'], hoverinfo='text',
-                ))
+        fig_box.update_layout(height=450, showlegend=False,
+                              yaxis_title='', margin=dict(l=5, r=5, t=25, b=50))
+        fig_box.update_yaxes(automargin=True)
+        col_mapa, col_box = st.columns(2)
+        with col_mapa:
+            st.markdown(f'**Mapa mundial — {opcao} ({ano_q3})**')
+            st.plotly_chart(fig_mapa, width='stretch')
+        with col_box:
+            st.markdown(f'**Comparação regional — {opcao} ({ano_q3})**')
+            st.plotly_chart(fig_box, width='stretch')
+        st.caption(f'{len(df_regioes)} países/territórios com dados. '
+                   'Os boxplots mostram medianas, dispersão e possíveis extremos; '
+                   'o cinzento no mapa indica ausência de dados ou países fora da seleção.')
 
-        col_mapa_q3, col_box_q3 = st.columns([1, 1], gap='medium')
-        with col_mapa_q3:
-            st.markdown(f'**Mapa mundial — {indicador_texto_q3} ({ano_q3})**')
-            st.plotly_chart(fig_mapa_mort_q3, width='stretch')
-            st.caption('Vermelho = valores mais elevados; cinzento = sem dados ou fora da seleção.')
-        with col_box_q3:
-            st.markdown(f'**Distribuições regionais — {indicador_texto_q3} ({ano_q3})**')
-            st.plotly_chart(fig_box_q3, width='stretch')
-            st.caption('Mediana ao centro; caixa = 50% central. *Inclui Afeganistão e Paquistão.')
-
-        resumo_regional_q3 = (
-            df_mapa_q3.groupby('regiao_q3')[indicador_q3]
-            .agg(mediana='median', paises='count').sort_values('mediana', ascending=False)
-        )
-        with st.expander('Ver medianas e número de países por região'):
-            st.dataframe(resumo_regional_q3.round(1), width='stretch')
-        if len(resumo_regional_q3) > 1:
-            st.info(
-                f'**Leitura dos dados visíveis:** maior mediana em '
-                f'**{resumo_regional_q3.index[0]}** '
-                f'({resumo_regional_q3.iloc[0]["mediana"]:.1f}); menor em '
-                f'**{resumo_regional_q3.index[-1]}** '
-                f'({resumo_regional_q3.iloc[-1]["mediana"]:.1f}). '
-                'São medianas entre países, não taxas populacionais agregadas.'
-            )
-
-# ----------------------- SUBPERGUNTA 3 -----------------------
-with aba_clusters:
-    st.subheader('Perfis de saúde dos países')
-    st.write('Que países apresentam indicadores semelhantes e como se distribuem geograficamente?')
-
-    df_clusters_q3 = base_ano_q3.dropna(subset=INDICADORES_Q3).copy()
-    if df_clusters_q3.empty:
-        st.warning(f'Não há dados completos dos três indicadores em {ano_q3} para classificar os perfis de saúde. Escolhe outro ano na barra lateral (ex.: 2023).')
+# 3. Perfis geográficos identificados com o K-Means de 2023
+with aba_perfis:
+    st.subheader('Distribuição geográfica dos perfis de saúde')
+    st.write('Como se distribuem os perfis de saúde e como mudam face à referência de 2023?')
+    df_perfis = base_q3.dropna(subset=INDICADORES_Q3 + ['country_code']).copy()
+    if df_perfis.empty:
+        st.info(f'Não existem dados completos em {ano_q3} para os três indicadores. '
+                'Experimenta selecionar 2023.')
     else:
-        df_clusters_q3['cluster'] = modelo_q3.predict(
-            scaler_q3.transform(df_clusters_q3[INDICADORES_Q3])
+        df_perfis['cluster'] = modelo_q3.predict(
+            scaler_q3.transform(df_perfis[INDICADORES_Q3])
         )
-        df_clusters_q3['perfil_saude'] = df_clusters_q3['cluster'].map(mapa_perfis_q3)
-
-        # Este filtro apenas seleciona perfis já atribuídos pelo modelo de 2023.
-        with st.popover('Filtrar perfis de saúde', use_container_width=False):
-            perfis_ativos_q3 = [
-                perfil for perfil in PERFIS_Q3
-                if st.checkbox(perfil, value=True, key=f'q3_perfil_{perfil}')
-            ]
-
-        df_clusters_vis_q3 = df_clusters_q3[
-            df_clusters_q3['regiao_q3'].isin(regioes_ativas)
-            & df_clusters_q3['perfil_saude'].isin(perfis_ativos_q3)
-        ].copy()
-
-
-        n_ref = len(base_ref_q3)
-        st.caption(
-            f'{len(df_clusters_vis_q3)} países visíveis de {len(df_clusters_q3)} '
-            f'classificáveis em {ano_q3}. O K-Means foi ajustado apenas em 2023 '
-            f'({n_ref} países, 3 indicadores normalizados, k=3). '
-            'O modelo e as fronteiras dos perfis não mudam com os filtros nem com o ano.'
+        df_perfis['perfil_saude'] = df_perfis['cluster'].map(nomes_q3)
+        contagens = df_perfis['perfil_saude'].value_counts()
+        for coluna, perfil in zip(st.columns(3), PERFIS_Q3):
+            coluna.metric(perfil, int(contagens.get(perfil, 0)))
+        fig_perfis = px.choropleth(
+            df_perfis, locations='country_code', locationmode='ISO-3',
+            color='perfil_saude', color_discrete_map=CORES_Q3,
+            category_orders={'perfil_saude': PERFIS_Q3},
+            hover_name='country_name',
+            hover_data={'life_expectancy': ':.1f',
+                        'under5_mortality': ':.1f',
+                        'maternal_mortality': ':.1f',
+                        'regiao': True, 'country_code': False,
+                        'perfil_saude': False},
+            labels={'perfil_saude': 'Perfil de saúde', 'regiao': 'Região',
+                    'life_expectancy': 'Esperança de vida (anos)',
+                    'under5_mortality': 'Mortalidade menores de 5 anos (‰)',
+                    'maternal_mortality': 'Mortalidade materna (por 100 000)'},
         )
-        if pais_escolhido != 'Todos' and pais_escolhido not in df_clusters_vis_q3['country_name'].values:
-            st.caption('O país selecionado na barra lateral não pertence à seleção atual ou não tem dados completos.')
-
-        contagens_q3 = df_clusters_vis_q3['perfil_saude'].value_counts()
-        metricas_q3 = st.columns(3)
-        for coluna_metrica, perfil in zip(metricas_q3, PERFIS_Q3):
-            coluna_metrica.metric(perfil, int(contagens_q3.get(perfil, 0)))
-
-        if df_clusters_vis_q3.empty:
-            st.info('Sem países para mostrar. Seleciona pelo menos um perfil e uma região.')
-        else:
-            fig_clusters_q3 = px.scatter(
-                df_clusters_vis_q3, x='life_expectancy', y='under5_mortality',
-                color='perfil_saude', color_discrete_map=CORES_Q3,
-                category_orders={'perfil_saude': PERFIS_Q3},
-                hover_name='country_name',
-                hover_data={
-                    'life_expectancy': ':.2f', 'under5_mortality': ':.2f',
-                    'maternal_mortality': ':.2f', 'regiao_q3': True,
-                    'income_level': True, 'perfil_saude': False,
-                },
-                labels={
-                    'life_expectancy': 'Esperança de vida (anos)',
-                    'under5_mortality': 'Mortalidade de menores de 5 anos (por 1 000 nados-vivos)',
-                    'maternal_mortality': 'Mortalidade materna (por 100 000 nados-vivos)',
-                    'regiao_q3': 'Região', 'income_level': 'Rendimento',
-                    'perfil_saude': 'Perfil de saúde',
-                }, opacity=0.82,
-            )
-            fig_clusters_q3.update_traces(marker=dict(size=9))
-            destacar_pais_q3(fig_clusters_q3, df_clusters_vis_q3, 'life_expectancy', 'under5_mortality')
-            fig_clusters_q3.update_layout(
-                title=f'Perfis de saúde — {ano_q3}', height=485,
-                legend_title_text='Perfil de saúde',
-            )
-            st.plotly_chart(fig_clusters_q3, width='stretch')
-            st.caption('Dois indicadores nos eixos; o terceiro (mortalidade materna) aparece ao passar o rato.')
-
-            st.subheader('Distribuição geográfica dos perfis')
-            fig_mapa_clusters_q3 = px.choropleth(
-                df_clusters_vis_q3, locations='country_code', locationmode='ISO-3',
-                color='perfil_saude', color_discrete_map=CORES_Q3,
-                category_orders={'perfil_saude': PERFIS_Q3},
-                hover_name='country_name',
-                hover_data={
-                    'regiao_q3': True, 'life_expectancy': ':.2f',
-                    'under5_mortality': ':.2f', 'maternal_mortality': ':.2f',
-                    'income_level': True, 'country_code': False, 'perfil_saude': False,
-                },
-                labels={
-                    'regiao_q3': 'Região', 'income_level': 'Rendimento',
-                    'life_expectancy': 'Esperança de vida (anos)',
-                    'under5_mortality': 'Mortalidade infantil (por 1 000 nados-vivos)',
-                    'maternal_mortality': 'Mortalidade materna (por 100 000 nados-vivos)',
-                    'perfil_saude': 'Perfil de saúde',
-                },
-            )
-            contorno_pais_q3(fig_mapa_clusters_q3, df_clusters_vis_q3)
-            estilo_mapa_q3(fig_mapa_clusters_q3, altura=465, legenda=True)
-            st.plotly_chart(fig_mapa_clusters_q3, width='stretch')
-            st.caption('Cinzento: sem classificação, não representado geograficamente ou fora da seleção.')
-
-        st.subheader('Composição dos perfis por região')
-        st.write('Que percentagem de países de cada região corresponde a cada perfil?')
-        st.caption('As percentagens abaixo usam todos os perfis classificáveis nas regiões selecionadas. O filtro de perfil afeta apenas o scatterplot, o mapa e as métricas, para que estas barras continuem a totalizar 100%.')
-
-        # O denominador inclui TODOS os perfis por região, mesmo quando um perfil está oculto.
-        df_barras_q3 = df_clusters_q3[df_clusters_q3['regiao_q3'].isin(regioes_ativas)].copy()
-
-        if df_barras_q3.empty:
-            st.info('Não existem regiões com países classificáveis para a composição.')
-        else:
-            distrib_q3 = pd.crosstab(
-                df_barras_q3['regiao_q3'], df_barras_q3['perfil_saude'],
-                normalize='index',
-            ).mul(100).reindex(columns=PERFIS_Q3, fill_value=0)
-            ordem_reg_q3 = distrib_q3['Mortalidade elevada'].sort_values(ascending=False).index.tolist()
-            longa_q3 = (
-                distrib_q3.reset_index().melt(
-                    id_vars='regiao_q3', value_vars=PERFIS_Q3,
-                    var_name='perfil_saude', value_name='percentagem',
-                )
-            )
-            longa_q3['n_paises_regiao'] = longa_q3['regiao_q3'].map(
-                df_barras_q3.groupby('regiao_q3').size()
-            )
-            fig_barras_q3 = px.bar(
-                longa_q3, x='percentagem', y='regiao_q3', color='perfil_saude',
-                orientation='h', barmode='stack',
-                color_discrete_map=CORES_Q3,
-                category_orders={
-                    'perfil_saude': PERFIS_Q3,
-                    'regiao_q3': ordem_reg_q3[::-1],
-                },
-                custom_data=['n_paises_regiao'],
-                labels={
-                    'percentagem': 'Países (%)',
-                    'regiao_q3': 'Região', 'perfil_saude': 'Perfil de saúde',
-                },
-            )
-            fig_barras_q3.update_traces(
-                hovertemplate='%{y}<br>%{fullData.name}: %{x:.1f}%<br>'
-                'Países na região: %{customdata[0]}<extra></extra>'
-            )
-            fig_barras_q3.update_layout(
-                height=445, xaxis=dict(range=[0, 100]),
-                yaxis_title='', margin=dict(l=10, r=20, t=20, b=45),
-                legend=dict(itemclick=False, itemdoubleclick=False, title='Perfil de saúde'),
-            )
-            st.plotly_chart(fig_barras_q3, width='stretch')
-            st.caption('Cada barra soma 100% dos países com três indicadores disponíveis. A América do Norte tem poucos países, pelo que a percentagem é menos estável.')
-
-   
+        configurar_mapa_q3(fig_perfis, legenda=True)
+        st.plotly_chart(fig_perfis, width='stretch')
+        st.caption(f'{len(df_perfis)} países classificados no ano {ano_q3} '
+                   f'({n_ref_q3} países no treino de 2023). '
+                   'O mesmo StandardScaler e K-Means são utilizados em todos os anos; '
+                   'os filtros não voltam a treinar o modelo.')
+        if pais_escolhido != 'Todos':
+            selecionado = df_perfis[df_perfis['country_name'] == pais_escolhido]
+            if not selecionado.empty:
+                st.info(f'{pais_escolhido}: **{selecionado.iloc[0]["perfil_saude"]}** em {ano_q3}.')
+            else:
+                st.caption('O país selecionado não está representado nos dados completos e regiões atuais.')
+        if ano_q3 == 2024:
+            st.caption('Os dados incompletos de 2024 limitam a comparação temporal.')

@@ -3,8 +3,6 @@ import pandas as pd
 import numpy as np
 import plotly.express as px
 import plotly.graph_objects as go
-from sklearn.cluster import KMeans
-from sklearn.preprocessing import StandardScaler
 
 from pathlib import Path
 
@@ -636,7 +634,7 @@ with aba_regra:
 # ---------------------------------------------------------------------
 # Quatro visualizações: scatterplot da mortalidade geral, mapa e boxplot
 # da mortalidade infantil/materna e mapa dos perfis de saúde.
-# O modelo de clusters é sempre treinado em 2023, sem depender dos filtros.
+# Os perfis usam o modelo de referência de 2023 e são lidos de um CSV.
 
 st.markdown('---')
 st.markdown('### Mortalidade e Padrões Geográficos')
@@ -658,22 +656,14 @@ dados_q3['country_code'] = dados_q3['country_code'].astype('string').str.strip()
 # A tradução das regiões já foi feita nos filtros globais.
 
 
-@st.cache_resource(show_spinner=False)
-def treinar_clusters_q3(referencia):
-    """Treina em 2023 e devolve o mesmo modelo para todos os anos."""
-    referencia = referencia.dropna(subset=INDICADORES_Q3).copy()
-    scaler = StandardScaler()
-    X = scaler.fit_transform(referencia[INDICADORES_Q3])
-    modelo = KMeans(n_clusters=3, random_state=42, n_init=10)
-    referencia['cluster'] = modelo.fit_predict(X)
-    ordem = (referencia.groupby('cluster')['under5_mortality']
-             .median().sort_values().index.tolist())
-    nomes = dict(zip(ordem, PERFIS_Q3))
-    return scaler, modelo, nomes, len(referencia)
+# Os perfis foram calculados previamente usando o StandardScaler e o K-Means de 2023.
+# A aplicação só lê os resultados; não treina nem executa previsões.
+@st.cache_data
+def carregar_perfis_q3():
+    return pd.read_csv(BASE / 'perfis_saude_kmeans.csv', dtype={'country_code': 'string'})
 
-
-ref_2023_q3 = dados_q3[dados_q3['year'] == 2023]
-scaler_q3, modelo_q3, nomes_q3, n_ref_q3 = treinar_clusters_q3(ref_2023_q3)
+perfis_precalculados_q3 = carregar_perfis_q3()
+n_ref_q3 = 191  # número de países completos no treino de 2023
 ano_q3 = ano_selecionado  # Filtro global da barra lateral
 base_q3 = dados_q3[
     (dados_q3['year'] == ano_q3) & dados_q3['regiao'].isin(regioes_ativas)
@@ -796,10 +786,12 @@ with aba_perfis:
         st.info(f'Não existem dados completos em {ano_q3} para os três indicadores. '
                 'Experimenta selecionar 2023.')
     else:
-        df_perfis['cluster'] = modelo_q3.predict(
-            scaler_q3.transform(df_perfis[INDICADORES_Q3])
+        df_perfis = df_perfis.merge(
+            perfis_precalculados_q3,
+            on=['country_code', 'year'],
+            how='inner',
+            validate='one_to_one',
         )
-        df_perfis['perfil_saude'] = df_perfis['cluster'].map(nomes_q3)
         contagens = df_perfis['perfil_saude'].value_counts()
         for coluna, perfil in zip(st.columns(3), PERFIS_Q3):
             coluna.metric(perfil, int(contagens.get(perfil, 0)))

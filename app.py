@@ -67,7 +67,7 @@ traducao_regioes_barra = {
 dados["regiao"] = dados["region"].astype("string").str.strip().map(traducao_regioes_barra).fillna(dados["region"].astype("string").str.strip())
 lista_regioes = sorted(dados["regiao"].dropna().unique().tolist())
 
-with st.sidebar.popover("Filtrar regiões", use_container_width=True):
+with st.sidebar.popover("Filtrar regiões", width="stretch"):
     st.caption("As regiões selecionadas filtram os dados regionais do dashboard.")
     regioes_ativas = [
         nome for nome in lista_regioes
@@ -173,7 +173,7 @@ if modo_analise == "Análise por País ou Região (Micro)":
                 line=dict(width=2.5),
                 marker=dict(size=6),
             )
-            st.plotly_chart(fig1, use_container_width=True)  
+            st.plotly_chart(fig1, width="stretch")  
 
     else:
         df_pais = df_op1[df_op1["country_name"] == pais_escolhido].sort_values("year").copy()
@@ -254,7 +254,7 @@ if modo_analise == "Análise por País ou Região (Micro)":
 
 
 
-        st.plotly_chart(fig1, use_container_width=True)
+        st.plotly_chart(fig1, width="stretch")
 
 
 # OPÇÃO 2: SE O UTILIZADOR ESCOLHER "ANÁLISE POR GRUPO DE RENDIMENTO (MACRO)"
@@ -320,7 +320,7 @@ elif modo_analise == "Análise por Grupo de Rendimento (Macro)":
     )
 
 
-    st.plotly_chart(fig2, use_container_width=True)
+    st.plotly_chart(fig2, width="stretch")
 
 
 
@@ -390,7 +390,7 @@ else:
         marker=dict(size=6, color=cores_linhas_genero.get(trace.name, '#2c3e50'))
     ))
     
-    st.plotly_chart(fig3, use_container_width=True)
+    st.plotly_chart(fig3, width="stretch")
 
 
 ##########################################################################################################################################################################
@@ -482,8 +482,8 @@ with aba_pib:
                     y=pais_ano["life_expectancy"],
                     text=pais_ano["country_name"],
                     mode="markers",
-                    name="País selecionado",
-                    marker={"symbol": "circle-open", "color": "black", "size": 13, "line": {"width": 2}},
+                    name=pais_escolhido,
+                    marker={"symbol": "circle-open", "color": "yellow", "size": 13, "line": {"width": 2}},
                     hovertemplate="%{text}<br>Esperança de vida: %{y:.1f} anos<extra>Selecionado</extra>",
                 ))
          # Gráfico de barras
